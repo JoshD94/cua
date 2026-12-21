@@ -1,0 +1,33 @@
+disabled_rules:
+  - closure_parameter_position
+  - colon
+  - comma
+  - cyclomatic_complexity
+  - file_length
+  - for_where
+  - force_cast
+  - force_try
+  - function_body_length
+  - function_parameter_count
+  - identifier_name
+  - implicit_optional_initialization
+  - large_tuple
+  - line_length
+  - multiple_closures_with_trailing_closure
+  - nesting
+  - opening_brace
+  - optional_data_string_conversion
+  - redundant_discardable_let
+  - shorthand_operator
+  - statement_position
+  - static_over_final_class
+  - switch_case_alignment
+  - todo
+  - trailing_comma
+  - type_body_length
+  - type_name
+  - unused_enumerated
+  - vertical_parameter_alignment
+excluded:
+  - .build
+  - dist

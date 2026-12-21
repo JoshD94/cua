@@ -1,0 +1,31 @@
+#!/bin/zsh
+set -u
+APP="Brave Browser"
+EXT="$HOME/Library/Application Support/OpenBrowserUse/extension"
+FLAGS=(--silent-debugger-extension-api "--load-extension=$EXT")
+
+running() { pgrep -x "$APP" >/dev/null; }
+has_flag() { ps -axo command | grep -F "/$APP.app/Contents/MacOS/$APP" | grep -v -- "--type=" | grep -q -- "--silent-debugger-extension-api"; }
+relaunch() {
+  if running; then
+    osascript -e "quit app \"$APP\"" || exit 1
+    for _ in {1..150}; do running || break; sleep 0.1; done
+    running && { echo "Brave did not quit" >&2; exit 1; }
+  fi
+  exec open -a "$APP" --args "${FLAGS[@]}" --restore-last-session
+}
+
+case "${1:-start}" in
+  status)
+    if ! running; then echo "not running"; elif has_flag; then echo "agent mode"; else echo "running without agent mode"; fi ;;
+  start)
+    running && { has_flag || echo "Brave is running without agent mode: run 'brave-agent relaunch'" >&2; exit 0; }
+    exec open -a "$APP" --args "${FLAGS[@]}" ;;
+  open)
+    if ! running; then exec open -a "$APP" --args "${FLAGS[@]}"; fi
+    if has_flag; then exec open -a "$APP"; fi
+    relaunch ;;
+  relaunch)
+    relaunch ;;
+  *) echo "usage: brave-agent [open|start|relaunch|status]" >&2; exit 2 ;;
+esac

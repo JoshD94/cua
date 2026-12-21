@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cache=${LINT_CACHE:-$HOME/.cache/swift-repo-lint}
+ruff_version=0.14.5
+shellcheck_version=0.10.0.1
+typescript_version=5.9.3
+swiftlint_version=0.65.1
+
+fix=()
+parts=()
+for arg in "$@"; do
+  case $arg in
+    --fix) fix=(--fix) ;;
+    comments | python | shell | swift) parts+=("$arg") ;;
+    *) echo "usage: scripts/lint [--fix] [comments] [python] [shell] [swift]   (default: all)" >&2; exit 2 ;;
+  esac
+done
+[[ ${#parts[@]} -gt 0 ]] || parts=(comments python shell swift)
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/lint.XXXXXX")
+finish() {
+  local status=$?
+  rm -rf -- "$work"
+  [[ $status -eq 0 ]] || echo "lint FAIL (exit $status)" >&2
+}
+trap finish EXIT
+
+if [[ -e .git ]]; then
+  git -c core.quotePath=false ls-files -co --exclude-standard >"$work/files"
+else
+  find . \( -name .git -o -name node_modules -o -name .build -o -name dist -o -name __pycache__ -o -name .ruff_cache \) -prune -o -type f -print | sed 's|^\./||' >"$work/files"
+fi
+
+with_shebang() {
+  local file
+  while IFS= read -r file; do
+    if [[ -f $file ]] && { [[ $file =~ \.($2)$ ]] || head -n 1 "$file" | grep -aqE "^#!.*($1)"; }; then echo "$file"; fi
+  done <"$work/files"
+}
+
+pinned() {
+  local name=$1 version=$2 package=$3
+  if command -v uvx >/dev/null; then
+    tool=(uvx --quiet --from "$package==$version" "$name")
+    return
+  fi
+  local venv=$cache/$package-$version
+  if [[ ! -x $venv/bin/$name ]]; then
+    python3 -m venv "$venv"
+    "$venv/bin/pip" install --quiet "$package==$version"
+  fi
+  tool=("$venv/bin/$name")
+}
+
+lint_comments() {
+  local modules=${COMMENT_CHECK_MODULES:-}
+  if [[ -z $modules || ! -f $modules/typescript/package.json ]]; then
+    modules=$cache/typescript-$typescript_version/node_modules
+    [[ -f $modules/typescript/package.json ]] ||
+      npm install --prefix "${modules%/node_modules}" --no-audit --no-fund --loglevel=error "typescript@$typescript_version" >&2
+  fi
+  NODE_PATH=$modules node scripts/comment-check/check.mjs --files "$work/files"
+}
+
+lint_python() {
+  with_shebang 'python' 'py' >"$work/python"
+  [[ -s $work/python ]] || return 0
+  pinned ruff "$ruff_version" ruff
+  local files=() file
+  while IFS= read -r file; do files+=("$file"); done <"$work/python"
+  "${tool[@]}" check --no-cache --quiet ${fix[@]+"${fix[@]}"} "${files[@]}"
+}
+
+lint_shell() {
+  with_shebang '[/ ](ba)?sh([ ]|$)' 'sh' >"$work/shell"
+  [[ -s $work/shell ]] || return 0
+  pinned shellcheck "$shellcheck_version" shellcheck-py
+  local files=() file
+  while IFS= read -r file; do files+=("$file"); done <"$work/shell"
+  "${tool[@]}" -S warning "${files[@]}"
+}
+
+lint_swift() {
+  local asset member sha256
+  case $(uname) in
+    Darwin) asset=portable_swiftlint.zip member=swiftlint sha256=c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0 ;;
+    *) asset=swiftlint_linux_amd64.zip member=swiftlint-static sha256=caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d ;;
+  esac
+  local dir=$cache/swiftlint-$swiftlint_version
+  if [[ ! -x $dir/$member ]]; then
+    curl -fsSL -o "$work/swiftlint.zip" "https://github.com/realm/SwiftLint/releases/download/$swiftlint_version/$asset"
+    if command -v sha256sum >/dev/null; then echo "$sha256  $work/swiftlint.zip" | sha256sum -c - >&2
+    else echo "$sha256  $work/swiftlint.zip" | shasum -a 256 -c - >&2; fi
+    unzip -oq "$work/swiftlint.zip" "$member" -d "$work/swiftlint"
+    chmod +x "$work/swiftlint/$member"
+    mkdir -p "$dir"
+    mv "$work/swiftlint/$member" "$dir/$member"
+  fi
+  if [[ ${#fix[@]} -gt 0 ]]; then "$dir/$member" --fix --quiet --no-cache; fi
+  "$dir/$member" lint --strict --quiet --no-cache
+}
+
+for part in "${parts[@]}"; do
+  echo "lint: $part" >&2
+  "lint_$part"
+done
+echo "lint PASS: ${parts[*]}" >&2

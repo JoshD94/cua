@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+mac="${MAC_HOST:?set MAC_HOST to the ssh host of the Mac}"
+"$here/stage-mac.sh"
+scp -q "$here/brave-agent" "$mac":.local/bin/brave-agent
+ssh -o BatchMode=yes "$mac" 'bash -s' <<'MAC'
+set -euo pipefail
+chmod +x ~/.local/bin/brave-agent
+rm -f ~/.local/bin/agent-tabs ~/.local/share/open-browser-use/agent_tabs.py ~/.local/share/open-browser-use/agent_tabs_mcp.py
+app="$HOME/Applications/Brave Agent.app"
+mkdir -p "$HOME/Applications"
+rm -rf "$app"
+osacompile -o "$app" -e 'do shell script "$HOME/.local/bin/brave-agent open > /dev/null 2>&1 &"'
+cp "/Applications/Brave Browser.app/Contents/Resources/app.icns" "$app/Contents/Resources/applet.icns" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Set :CFBundleName Brave Agent" "$app/Contents/Info.plist" 2>/dev/null || true
+plist="$HOME/Library/LaunchAgents/org.open-browser-use.brave-agent.plist"
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>org.open-browser-use.brave-agent</string>
+  <key>ProgramArguments</key><array><string>$HOME/.local/bin/brave-agent</string><string>start</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict></plist>
+PLIST
+launchctl bootout "gui/$(id -u)/org.open-browser-use.brave-agent" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null || true
+MAC

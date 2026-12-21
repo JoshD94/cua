@@ -1,0 +1,15 @@
+open-computer-use & open-browser-use, background fork
+https://github.com/JoshD94/cua
+
+This product is a fork of open-computer-use by iFurySt (Leo), MIT License,
+https://github.com/iFurySt/open-computer-use. See LICENSE.
+
+The browser tab path (`browser/`) is a fork of open-browser-use by iFurySt (Leo),
+MIT License, https://github.com/iFurySt/open-browser-use. See browser/LICENSE.
+
+Parts of the macOS input and focus-guard code are derived from Cua Driver by Cua AI, Inc.,
+MIT License, https://github.com/trycua/cua. Revisions and the license text are in
+THIRD_PARTY_NOTICES.md.
+
+agent-secrets drives the Bitwarden CLI (https://github.com/bitwarden/clients), which is
+installed separately and not distributed with this product.
